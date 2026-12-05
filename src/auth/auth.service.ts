@@ -1,12 +1,14 @@
 import {
     Injectable,
     ConflictException,
+    BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomInt } from 'crypto';
 import { EmailService } from '../email/email.service.js';
+import { VerifyEmailDto } from './dto/verify-email.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -112,10 +114,116 @@ export class AuthService {
                 },
             ],
         });
+        // Send email verification OTP
+        await this.emailService.sendVerificationOtp(
+            user.email,
+            user.firstName,
+            emailOtp,
+        );
 
         return {
             message: 'Account created successfully. Please verify your email and phone number.',
             user,
         };
     }
+
+    async verifyEmail(dto: VerifyEmailDto) {
+  const { email, otp } = dto;
+
+  // Find the user
+  const user = await this.prisma.user.findUnique({
+    where: {
+      email: email.toLowerCase(),
+    },
+  });
+
+  if (!user) {
+    throw new BadRequestException('Invalid email or verification code');
+  }
+
+  // Check whether email is already verified
+  if (user.emailVerifiedAt) {
+    throw new ConflictException('Email is already verified');
+  }
+
+  // Find the latest unused email OTP
+  const verificationOtp = await this.prisma.verificationOtp.findFirst({
+    where: {
+      userId: user.id,
+      type: 'EMAIL',
+      verifiedAt: null,
+    },
+    orderBy: {
+      createdAt: 'desc',
+    },
+  });
+
+  if (!verificationOtp) {
+    throw new BadRequestException('No active verification code found');
+  }
+
+  // Check OTP expiration
+  if (verificationOtp.expiresAt < new Date()) {
+    throw new BadRequestException('Verification code has expired');
+  }
+
+  // Limit incorrect attempts
+  if (verificationOtp.attemptCount >= 5) {
+    throw new BadRequestException('Too many incorrect attempts');
+  }
+
+  // Compare submitted OTP with stored hash
+  const submittedOtpHash = this.hashOtp(otp);
+
+  if (submittedOtpHash !== verificationOtp.codeHash) {
+    await this.prisma.verificationOtp.update({
+      where: {
+        id: verificationOtp.id,
+      },
+      data: {
+        attemptCount: {
+          increment: 1,
+        },
+      },
+    });
+
+    throw new BadRequestException('Invalid verification code');
+  }
+
+  // Mark OTP as verified
+  await this.prisma.verificationOtp.update({
+    where: {
+      id: verificationOtp.id,
+    },
+    data: {
+      verifiedAt: new Date(),
+    },
+  });
+
+  // Update user's email verification status
+  const updatedUser = await this.prisma.user.update({
+    where: {
+      id: user.id,
+    },
+    data: {
+      emailVerifiedAt: new Date(),
+      status: user.phoneVerifiedAt ? 'ACTIVE' : 'PENDING_VERIFICATION',
+    },
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      emailVerifiedAt: true,
+      phoneVerifiedAt: true,
+      status: true,
+    },
+  });
+
+  return {
+    message: 'Email verified successfully',
+    user: updatedUser,
+  };
+}
+
 }
