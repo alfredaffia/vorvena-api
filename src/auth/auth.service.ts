@@ -10,6 +10,7 @@ import { createHash, randomInt } from 'crypto';
 import { EmailService } from '../email/email.service.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { VerifyPhoneDto } from './dto/verify-phone.dto.js';
+import { ResendOtpDto } from './dto/resend-otp.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -314,4 +315,110 @@ async verifyPhone(dto: VerifyPhoneDto) {
   };
 }
 
+async resendOtp(dto: ResendOtpDto) {
+  const { identifier, type } = dto;
+
+  // Find the account
+  const user = await this.prisma.user.findFirst({
+    where:
+      type === 'EMAIL'
+        ? { email: identifier.toLowerCase() }
+        : { phone: identifier },
+  });
+
+  if (!user) {
+    throw new BadRequestException('Account not found');
+  }
+
+  // Check whether this verification method is already completed
+  if (type === 'EMAIL' && user.emailVerifiedAt) {
+    throw new ConflictException('Email is already verified');
+  }
+
+  if (type === 'PHONE' && user.phoneVerifiedAt) {
+    throw new ConflictException('Phone number is already verified');
+  }
+
+  const now = new Date();
+
+  // Find the latest OTP for this verification method
+  const latestOtp = await this.prisma.verificationOtp.findFirst({
+    where: {
+      userId: user.id,
+      type,
+    },
+    orderBy: {
+      createdAt: 'desc',
+    },
+  });
+
+  // Enforce a 60-second cooldown
+  if (
+    latestOtp &&
+    now.getTime() - latestOtp.createdAt.getTime() < 60 * 1000
+  ) {
+    throw new BadRequestException(
+      'Please wait 60 seconds before requesting another code',
+    );
+  }
+
+  // Limit requests to 5 per hour
+  const requestsThisHour = await this.prisma.verificationOtp.count({
+    where: {
+      userId: user.id,
+      type,
+      createdAt: {
+        gte: new Date(now.getTime() - 60 * 60 * 1000),
+      },
+    },
+  });
+
+  if (requestsThisHour >= 5) {
+    throw new BadRequestException(
+      'Too many OTP requests. Please try again later.',
+    );
+  }
+
+  // Invalidate previous unverified OTPs
+  await this.prisma.verificationOtp.updateMany({
+    where: {
+      userId: user.id,
+      type,
+      verifiedAt: null,
+    },
+    data: {
+      expiresAt: now,
+    },
+  });
+
+  // Generate a new OTP
+  const otp = this.generateOtp();
+
+  // Store its hash
+  await this.prisma.verificationOtp.create({
+    data: {
+      userId: user.id,
+      type,
+      codeHash: this.hashOtp(otp),
+      expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
+    },
+  });
+
+  // Deliver the OTP through the appropriate channel
+  if (type === 'EMAIL') {
+    await this.emailService.sendVerificationOtp(
+      user.email,
+      user.firstName,
+      otp,
+    );
+  } else {
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[DEV] Phone verification OTP: ${otp}`);
+    }
+  }
+
+  return {
+    message: `${type === 'EMAIL' ? 'Email' : 'Phone'} verification code sent successfully`,
+  };
+}
 }
