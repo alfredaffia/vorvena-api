@@ -3,6 +3,7 @@ import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { VerifyPhoneDto } from './dto/verify-phone.dto.js';
+import { ResendOtpDto } from './dto/resend-otp.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -19,7 +20,12 @@ export class AuthController {
     }
 
     @Post('verify-phone')
-async verifyPhone(@Body() verifyPhoneDto: VerifyPhoneDto) {
-  return this.authService.verifyPhone(verifyPhoneDto);
-}
+    async verifyPhone(@Body() verifyPhoneDto: VerifyPhoneDto) {
+        return this.authService.verifyPhone(verifyPhoneDto);
+    }
+
+    @Post('resend-otp')
+    async resendOtp(@Body() resendOtpDto: ResendOtpDto) {
+        return this.authService.resendOtp(resendOtpDto);
+    }
 }
