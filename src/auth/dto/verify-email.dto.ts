@@ -1,11 +1,15 @@
 import { IsEmail, IsNotEmpty, IsString, Length } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class VerifyEmailDto {
-  @IsEmail()
-  email!: string;
+    @ApiProperty({ example: 'daniel.anderson@gmail.com' })
+    @IsEmail()
+    @IsNotEmpty()
+    email!: string;
 
-  @IsString()
-  @IsNotEmpty()
-  @Length(6, 6)
-  otp!: string;
+    @ApiProperty({ example: '482916', minLength: 6, maxLength: 6 })
+    @IsString()
+    @IsNotEmpty()
+    @Length(6, 6)
+    otp!: string;
 }

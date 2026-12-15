@@ -1,52 +1,65 @@
-    import {
+import {
     IsEmail,
-    IsEnum,
     IsNotEmpty,
     IsString,
     MinLength,
     MaxLength,
-    } from 'class-validator';
+    IsEnum,
+} from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
-    enum RegistrationRole {
+export enum RegistrationRole {
     CLIENT = 'CLIENT',
     PROFESSIONAL = 'PROFESSIONAL',
-    }
+}
 
-    export class RegisterDto {
+export class RegisterDto {
+    @ApiProperty({ example: 'Daniel' })
     @IsString()
     @IsNotEmpty()
-    firstName: string;
+    firstName!: string;
 
+    @ApiProperty({ example: 'Anderson' })
     @IsString()
     @IsNotEmpty()
-    lastName: string;
+    lastName!: string;
 
+    @ApiProperty({ example: 'daniel.anderson@gmail.com' })
     @IsEmail()
     @IsNotEmpty()
-    email: string;
+    email!: string;
 
+    @ApiProperty({ example: 'Daniel123!', minLength: 8 })
     @IsString()
-    @MinLength(8)
     @IsNotEmpty()
-    password: string;
+    @MinLength(8)
+    password!: string;
 
+    @ApiProperty({ example: '+2348034567892' })
     @IsString()
     @IsNotEmpty()
     @MaxLength(20)
-    phone: string;
+    phone!: string;
 
+    @ApiProperty({ example: 'Nigeria' })
     @IsString()
     @IsNotEmpty()
-    country: string;
+    country!: string;
 
+    @ApiProperty({ example: 'Akwa Ibom' })
     @IsString()
     @IsNotEmpty()
-    state: string;
+    state!: string;
 
+    @ApiProperty({ example: 'Uyo' })
     @IsString()
     @IsNotEmpty()
-    city: string;
+    city!: string;
 
+    @ApiProperty({
+        example: RegistrationRole.CLIENT,
+        enum: RegistrationRole,
+    })
     @IsEnum(RegistrationRole)
-    role: RegistrationRole;
-    }
+    role!: RegistrationRole;
+}
