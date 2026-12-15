@@ -1,9 +1,9 @@
 import {
-    Injectable,
-    ConflictException,
-    BadRequestException,
-    UnauthorizedException,
-    ForbiddenException,
+  Injectable,
+  ConflictException,
+  BadRequestException,
+  UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
@@ -17,458 +17,458 @@ import { LoginDto } from './dto/login.dto.js';
 
 @Injectable()
 export class AuthService {
-    constructor(private readonly prisma: PrismaService,
-        private readonly emailService: EmailService,) { }
+  constructor(private readonly prisma: PrismaService,
+    private readonly emailService: EmailService,) { }
 
-    private generateOtp(): string {
-        return randomInt(100000, 1000000).toString();
+  private generateOtp(): string {
+    return randomInt(100000, 1000000).toString();
+  }
+
+  private hashOtp(otp: string): string {
+    return createHash('sha256').update(otp).digest('hex');
+  }
+  // Generate verification OTPs
+
+
+  async register(registerDto: RegisterDto) {
+    const {
+      firstName,
+      lastName,
+      email,
+      password,
+      phone,
+      country,
+      state,
+      city,
+      role,
+    } = registerDto;
+
+    // Check whether email or phone already exists
+    const existingUser = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: email.toLowerCase() },
+          { phone },
+        ],
+      },
+    });
+
+    if (existingUser) {
+      if (existingUser.email === email.toLowerCase()) {
+        throw new ConflictException('Email is already registered');
+      }
+
+      throw new ConflictException('Phone number is already registered');
     }
 
-    private hashOtp(otp: string): string {
-        return createHash('sha256').update(otp).digest('hex');
-    }
-    // Generate verification OTPs
+    // Hash the password
+    const saltRounds = 12;
+    const passwordHash = await bcrypt.hash(password, saltRounds);
 
+    const emailOtp = this.generateOtp();
+    const phoneOtp = this.generateOtp();
 
-    async register(registerDto: RegisterDto) {
-        const {
-            firstName,
-            lastName,
-            email,
-            password,
-            phone,
-            country,
-            state,
-            city,
-            role,
-        } = registerDto;
-
-        // Check whether email or phone already exists
-        const existingUser = await this.prisma.user.findFirst({
-            where: {
-                OR: [
-                    { email: email.toLowerCase() },
-                    { phone },
-                ],
-            },
-        });
-
-        if (existingUser) {
-            if (existingUser.email === email.toLowerCase()) {
-                throw new ConflictException('Email is already registered');
-            }
-
-            throw new ConflictException('Phone number is already registered');
-        }
-
-        // Hash the password
-        const saltRounds = 12;
-        const passwordHash = await bcrypt.hash(password, saltRounds);
-
-        const emailOtp = this.generateOtp();
-        const phoneOtp = this.generateOtp();
-
-        if (process.env.NODE_ENV !== 'production') {
-  console.log(`[DEV] Phone verification OTP: ${phoneOtp}`);
-}
-
-        // Hash the OTPs before storing them
-        const emailOtpHash = this.hashOtp(emailOtp);
-        const phoneOtpHash = this.hashOtp(phoneOtp);
-
-
-        // Create the user
-        const user = await this.prisma.user.create({
-            data: {
-                firstName,
-                lastName,
-                email: email.toLowerCase(),
-                passwordHash,
-                phone,
-                country,
-                state,
-                city,
-                role,
-                status: 'PENDING_VERIFICATION',
-            },
-            select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                email: true,
-                phone: true,
-                country: true,
-                state: true,
-                city: true,
-                role: true,
-                status: true,
-                createdAt: true,
-            },
-        });
-
-        // Save both OTPs
-        await this.prisma.verificationOtp.createMany({
-            data: [
-                {
-                    userId: user.id,
-                    type: 'EMAIL',
-                    codeHash: emailOtpHash,
-                    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-                },
-                {
-                    userId: user.id,
-                    type: 'PHONE',
-                    codeHash: phoneOtpHash,
-                    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-                },
-            ],
-        });
-        // Send email verification OTP
-        await this.emailService.sendVerificationOtp(
-            user.email,
-            user.firstName,
-            emailOtp,
-        );
-
-        return {
-            message: 'Account created successfully. Please verify your email and phone number.',
-            user,
-        };
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[DEV] Phone verification OTP: ${phoneOtp}`);
     }
 
-    async verifyEmail(dto: VerifyEmailDto) {
-  const { email, otp } = dto;
+    // Hash the OTPs before storing them
+    const emailOtpHash = this.hashOtp(emailOtp);
+    const phoneOtpHash = this.hashOtp(phoneOtp);
 
-  // Find the user
-  const user = await this.prisma.user.findUnique({
-    where: {
-      email: email.toLowerCase(),
-    },
-  });
 
-  if (!user) {
-    throw new BadRequestException('Invalid email or verification code');
+    // Create the user
+    const user = await this.prisma.user.create({
+      data: {
+        firstName,
+        lastName,
+        email: email.toLowerCase(),
+        passwordHash,
+        phone,
+        country,
+        state,
+        city,
+        role,
+        status: 'PENDING_VERIFICATION',
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        country: true,
+        state: true,
+        city: true,
+        role: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+
+    // Save both OTPs
+    await this.prisma.verificationOtp.createMany({
+      data: [
+        {
+          userId: user.id,
+          type: 'EMAIL',
+          codeHash: emailOtpHash,
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        },
+        {
+          userId: user.id,
+          type: 'PHONE',
+          codeHash: phoneOtpHash,
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        },
+      ],
+    });
+    // Send email verification OTP
+    await this.emailService.sendVerificationOtp(
+      user.email,
+      user.firstName,
+      emailOtp,
+    );
+
+    return {
+      message: 'Account created successfully. Please verify your email and phone number.',
+      user,
+    };
   }
 
-  // Check whether email is already verified
-  if (user.emailVerifiedAt) {
-    throw new ConflictException('Email is already verified');
-  }
+  async verifyEmail(dto: VerifyEmailDto) {
+    const { email, otp } = dto;
 
-  // Find the latest unused email OTP
-  const verificationOtp = await this.prisma.verificationOtp.findFirst({
-    where: {
-      userId: user.id,
-      type: 'EMAIL',
-      verifiedAt: null,
-    },
-    orderBy: {
-      createdAt: 'desc',
-    },
-  });
+    // Find the user
+    const user = await this.prisma.user.findUnique({
+      where: {
+        email: email.toLowerCase(),
+      },
+    });
 
-  if (!verificationOtp) {
-    throw new BadRequestException('No active verification code found');
-  }
+    if (!user) {
+      throw new BadRequestException('Invalid email or verification code');
+    }
 
-  // Check OTP expiration
-  if (verificationOtp.expiresAt < new Date()) {
-    throw new BadRequestException('Verification code has expired');
-  }
+    // Check whether email is already verified
+    if (user.emailVerifiedAt) {
+      throw new ConflictException('Email is already verified');
+    }
 
-  // Limit incorrect attempts
-  if (verificationOtp.attemptCount >= 5) {
-    throw new BadRequestException('Too many incorrect attempts');
-  }
+    // Find the latest unused email OTP
+    const verificationOtp = await this.prisma.verificationOtp.findFirst({
+      where: {
+        userId: user.id,
+        type: 'EMAIL',
+        verifiedAt: null,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
 
-  // Compare submitted OTP with stored hash
-  const submittedOtpHash = this.hashOtp(otp);
+    if (!verificationOtp) {
+      throw new BadRequestException('No active verification code found');
+    }
 
-  if (submittedOtpHash !== verificationOtp.codeHash) {
+    // Check OTP expiration
+    if (verificationOtp.expiresAt < new Date()) {
+      throw new BadRequestException('Verification code has expired');
+    }
+
+    // Limit incorrect attempts
+    if (verificationOtp.attemptCount >= 5) {
+      throw new BadRequestException('Too many incorrect attempts');
+    }
+
+    // Compare submitted OTP with stored hash
+    const submittedOtpHash = this.hashOtp(otp);
+
+    if (submittedOtpHash !== verificationOtp.codeHash) {
+      await this.prisma.verificationOtp.update({
+        where: {
+          id: verificationOtp.id,
+        },
+        data: {
+          attemptCount: {
+            increment: 1,
+          },
+        },
+      });
+
+      throw new BadRequestException('Invalid verification code');
+    }
+
+    // Mark OTP as verified
     await this.prisma.verificationOtp.update({
       where: {
         id: verificationOtp.id,
       },
       data: {
-        attemptCount: {
-          increment: 1,
+        verifiedAt: new Date(),
+      },
+    });
+
+    // Update user's email verification status
+    const updatedUser = await this.prisma.user.update({
+      where: {
+        id: user.id,
+      },
+      data: {
+        emailVerifiedAt: new Date(),
+        status: user.phoneVerifiedAt ? 'ACTIVE' : 'PENDING_VERIFICATION',
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        status: true,
+      },
+    });
+
+    return {
+      message: 'Email verified successfully',
+      user: updatedUser,
+    };
+  }
+
+  async verifyPhone(dto: VerifyPhoneDto) {
+    const { phone, otp } = dto;
+
+    // Find the user by phone number
+    const user = await this.prisma.user.findUnique({
+      where: { phone },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Invalid phone number or verification code');
+    }
+
+    // Check whether the phone is already verified
+    if (user.phoneVerifiedAt) {
+      throw new ConflictException('Phone number is already verified');
+    }
+
+    // Find the latest unverified phone OTP
+    const verificationOtp = await this.prisma.verificationOtp.findFirst({
+      where: {
+        userId: user.id,
+        type: 'PHONE',
+        verifiedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!verificationOtp) {
+      throw new BadRequestException('No active verification code found');
+    }
+
+    // Check OTP expiry
+    if (verificationOtp.expiresAt < new Date()) {
+      throw new BadRequestException('Verification code has expired');
+    }
+
+    // Limit incorrect attempts
+    if (verificationOtp.attemptCount >= 5) {
+      throw new BadRequestException('Too many incorrect attempts');
+    }
+
+    // Compare submitted OTP with stored hash
+    const submittedOtpHash = this.hashOtp(otp);
+
+    if (submittedOtpHash !== verificationOtp.codeHash) {
+      await this.prisma.verificationOtp.update({
+        where: { id: verificationOtp.id },
+        data: { attemptCount: { increment: 1 } },
+      });
+
+      throw new BadRequestException('Invalid verification code');
+    }
+
+    // Mark OTP as verified
+    await this.prisma.verificationOtp.update({
+      where: { id: verificationOtp.id },
+      data: { verifiedAt: new Date() },
+    });
+
+    // Update user's phone verification status
+    const updatedUser = await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        phoneVerifiedAt: new Date(),
+        status: user.emailVerifiedAt ? 'ACTIVE' : 'PENDING_VERIFICATION',
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        status: true,
+      },
+    });
+
+    return {
+      message: 'Phone number verified successfully',
+      user: updatedUser,
+    };
+  }
+
+  async resendOtp(dto: ResendOtpDto) {
+    const { identifier, type } = dto;
+
+    // Find the account
+    const user = await this.prisma.user.findFirst({
+      where:
+        type === 'EMAIL'
+          ? { email: identifier.toLowerCase() }
+          : { phone: identifier },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Account not found');
+    }
+
+    // Check whether this verification method is already completed
+    if (type === 'EMAIL' && user.emailVerifiedAt) {
+      throw new ConflictException('Email is already verified');
+    }
+
+    if (type === 'PHONE' && user.phoneVerifiedAt) {
+      throw new ConflictException('Phone number is already verified');
+    }
+
+    const now = new Date();
+
+    // Find the latest OTP for this verification method
+    const latestOtp = await this.prisma.verificationOtp.findFirst({
+      where: {
+        userId: user.id,
+        type,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+    // Enforce a 60-second cooldown
+    if (
+      latestOtp &&
+      now.getTime() - latestOtp.createdAt.getTime() < 60 * 1000
+    ) {
+      throw new BadRequestException(
+        'Please wait 60 seconds before requesting another code',
+      );
+    }
+
+    // Limit requests to 5 per hour
+    const requestsThisHour = await this.prisma.verificationOtp.count({
+      where: {
+        userId: user.id,
+        type,
+        createdAt: {
+          gte: new Date(now.getTime() - 60 * 60 * 1000),
         },
       },
     });
 
-    throw new BadRequestException('Invalid verification code');
-  }
+    if (requestsThisHour >= 5) {
+      throw new BadRequestException(
+        'Too many OTP requests. Please try again later.',
+      );
+    }
 
-  // Mark OTP as verified
-  await this.prisma.verificationOtp.update({
-    where: {
-      id: verificationOtp.id,
-    },
-    data: {
-      verifiedAt: new Date(),
-    },
-  });
-
-  // Update user's email verification status
-  const updatedUser = await this.prisma.user.update({
-    where: {
-      id: user.id,
-    },
-    data: {
-      emailVerifiedAt: new Date(),
-      status: user.phoneVerifiedAt ? 'ACTIVE' : 'PENDING_VERIFICATION',
-    },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      email: true,
-      emailVerifiedAt: true,
-      phoneVerifiedAt: true,
-      status: true,
-    },
-  });
-
-  return {
-    message: 'Email verified successfully',
-    user: updatedUser,
-  };
-}
-
-async verifyPhone(dto: VerifyPhoneDto) {
-  const { phone, otp } = dto;
-
-  // Find the user by phone number
-  const user = await this.prisma.user.findUnique({
-    where: { phone },
-  });
-
-  if (!user) {
-    throw new BadRequestException('Invalid phone number or verification code');
-  }
-
-  // Check whether the phone is already verified
-  if (user.phoneVerifiedAt) {
-    throw new ConflictException('Phone number is already verified');
-  }
-
-  // Find the latest unverified phone OTP
-  const verificationOtp = await this.prisma.verificationOtp.findFirst({
-    where: {
-      userId: user.id,
-      type: 'PHONE',
-      verifiedAt: null,
-    },
-    orderBy: { createdAt: 'desc' },
-  });
-
-  if (!verificationOtp) {
-    throw new BadRequestException('No active verification code found');
-  }
-
-  // Check OTP expiry
-  if (verificationOtp.expiresAt < new Date()) {
-    throw new BadRequestException('Verification code has expired');
-  }
-
-  // Limit incorrect attempts
-  if (verificationOtp.attemptCount >= 5) {
-    throw new BadRequestException('Too many incorrect attempts');
-  }
-
-  // Compare submitted OTP with stored hash
-  const submittedOtpHash = this.hashOtp(otp);
-
-  if (submittedOtpHash !== verificationOtp.codeHash) {
-    await this.prisma.verificationOtp.update({
-      where: { id: verificationOtp.id },
-      data: { attemptCount: { increment: 1 } },
+    // Invalidate previous unverified OTPs
+    await this.prisma.verificationOtp.updateMany({
+      where: {
+        userId: user.id,
+        type,
+        verifiedAt: null,
+      },
+      data: {
+        expiresAt: now,
+      },
     });
 
-    throw new BadRequestException('Invalid verification code');
-  }
+    // Generate a new OTP
+    const otp = this.generateOtp();
 
-  // Mark OTP as verified
-  await this.prisma.verificationOtp.update({
-    where: { id: verificationOtp.id },
-    data: { verifiedAt: new Date() },
-  });
-
-  // Update user's phone verification status
-  const updatedUser = await this.prisma.user.update({
-    where: { id: user.id },
-    data: {
-      phoneVerifiedAt: new Date(),
-      status: user.emailVerifiedAt ? 'ACTIVE' : 'PENDING_VERIFICATION',
-    },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      emailVerifiedAt: true,
-      phoneVerifiedAt: true,
-      status: true,
-    },
-  });
-
-  return {
-    message: 'Phone number verified successfully',
-    user: updatedUser,
-  };
-}
-
-async resendOtp(dto: ResendOtpDto) {
-  const { identifier, type } = dto;
-
-  // Find the account
-  const user = await this.prisma.user.findFirst({
-    where:
-      type === 'EMAIL'
-        ? { email: identifier.toLowerCase() }
-        : { phone: identifier },
-  });
-
-  if (!user) {
-    throw new BadRequestException('Account not found');
-  }
-
-  // Check whether this verification method is already completed
-  if (type === 'EMAIL' && user.emailVerifiedAt) {
-    throw new ConflictException('Email is already verified');
-  }
-
-  if (type === 'PHONE' && user.phoneVerifiedAt) {
-    throw new ConflictException('Phone number is already verified');
-  }
-
-  const now = new Date();
-
-  // Find the latest OTP for this verification method
-  const latestOtp = await this.prisma.verificationOtp.findFirst({
-    where: {
-      userId: user.id,
-      type,
-    },
-    orderBy: {
-      createdAt: 'desc',
-    },
-  });
-
-  // Enforce a 60-second cooldown
-  if (
-    latestOtp &&
-    now.getTime() - latestOtp.createdAt.getTime() < 60 * 1000
-  ) {
-    throw new BadRequestException(
-      'Please wait 60 seconds before requesting another code',
-    );
-  }
-
-  // Limit requests to 5 per hour
-  const requestsThisHour = await this.prisma.verificationOtp.count({
-    where: {
-      userId: user.id,
-      type,
-      createdAt: {
-        gte: new Date(now.getTime() - 60 * 60 * 1000),
+    // Store its hash
+    await this.prisma.verificationOtp.create({
+      data: {
+        userId: user.id,
+        type,
+        codeHash: this.hashOtp(otp),
+        expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
       },
-    },
-  });
+    });
 
-  if (requestsThisHour >= 5) {
-    throw new BadRequestException(
-      'Too many OTP requests. Please try again later.',
-    );
-  }
-
-  // Invalidate previous unverified OTPs
-  await this.prisma.verificationOtp.updateMany({
-    where: {
-      userId: user.id,
-      type,
-      verifiedAt: null,
-    },
-    data: {
-      expiresAt: now,
-    },
-  });
-
-  // Generate a new OTP
-  const otp = this.generateOtp();
-
-  // Store its hash
-  await this.prisma.verificationOtp.create({
-    data: {
-      userId: user.id,
-      type,
-      codeHash: this.hashOtp(otp),
-      expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
-    },
-  });
-
-  // Deliver the OTP through the appropriate channel
-  if (type === 'EMAIL') {
-    await this.emailService.sendVerificationOtp(
-      user.email,
-      user.firstName,
-      otp,
-    );
-  } else {
-    if (process.env.NODE_ENV !== 'production') {
-      console.log(`[DEV] Phone verification OTP: ${otp}`);
+    // Deliver the OTP through the appropriate channel
+    if (type === 'EMAIL') {
+      await this.emailService.sendVerificationOtp(
+        user.email,
+        user.firstName,
+        otp,
+      );
+    } else {
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`[DEV] Phone verification OTP: ${otp}`);
+      }
     }
+
+    return {
+      message: `${type === 'EMAIL' ? 'Email' : 'Phone'} verification code sent successfully`,
+    };
   }
 
-  return {
-    message: `${type === 'EMAIL' ? 'Email' : 'Phone'} verification code sent successfully`,
-  };
-}
-
-async login(dto: LoginDto) {
+  async login(dto: LoginDto) {
     const { email, password } = dto;
 
     // Find user by email
     const user = await this.prisma.user.findUnique({
-        where: {
-            email: email.toLowerCase(),
-        },
+      where: {
+        email: email.toLowerCase(),
+      },
     });
 
     // Check whether the account exists and has a password
     if (!user || !user.passwordHash) {
-        throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid email or password');
     }
 
     // Compare submitted password with stored password hash
     const isPasswordValid = await bcrypt.compare(
-        password,
-        user.passwordHash,
+      password,
+      user.passwordHash,
     );
 
     if (!isPasswordValid) {
-        throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid email or password');
     }
 
     // Check whether the account is active
     if (user.status !== 'ACTIVE') {
-        throw new ForbiddenException(
-            'Your account is not active. Please complete your verification.',
-        );
+      throw new ForbiddenException(
+        'Your account is not active. Please complete your verification.',
+      );
     }
 
     // Return safe user information
     return {
-        message: 'Login successful',
-        user: {
-            id: user.id,
-            firstName: user.firstName,
-            lastName: user.lastName,
-            email: user.email,
-            phone: user.phone,
-            role: user.role,
-            status: user.status,
-        },
+      message: 'Login successful',
+      user: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        status: user.status,
+      },
     };
-}
+  }
 }
