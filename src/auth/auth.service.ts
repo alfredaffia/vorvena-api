@@ -2,6 +2,8 @@ import {
     Injectable,
     ConflictException,
     BadRequestException,
+    UnauthorizedException,
+    ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
@@ -11,6 +13,7 @@ import { EmailService } from '../email/email.service.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { VerifyPhoneDto } from './dto/verify-phone.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
+import { LoginDto } from './dto/login.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -420,5 +423,52 @@ async resendOtp(dto: ResendOtpDto) {
   return {
     message: `${type === 'EMAIL' ? 'Email' : 'Phone'} verification code sent successfully`,
   };
+}
+
+async login(dto: LoginDto) {
+    const { email, password } = dto;
+
+    // Find user by email
+    const user = await this.prisma.user.findUnique({
+        where: {
+            email: email.toLowerCase(),
+        },
+    });
+
+    // Check whether the account exists and has a password
+    if (!user || !user.passwordHash) {
+        throw new UnauthorizedException('Invalid email or password');
+    }
+
+    // Compare submitted password with stored password hash
+    const isPasswordValid = await bcrypt.compare(
+        password,
+        user.passwordHash,
+    );
+
+    if (!isPasswordValid) {
+        throw new UnauthorizedException('Invalid email or password');
+    }
+
+    // Check whether the account is active
+    if (user.status !== 'ACTIVE') {
+        throw new ForbiddenException(
+            'Your account is not active. Please complete your verification.',
+        );
+    }
+
+    // Return safe user information
+    return {
+        message: 'Login successful',
+        user: {
+            id: user.id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            status: user.status,
+        },
+    };
 }
 }
