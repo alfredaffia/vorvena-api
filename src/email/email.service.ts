@@ -3,31 +3,16 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as nodemailer from 'nodemailer';
+import { Resend } from 'resend';
 
 @Injectable()
 export class EmailService {
-  private readonly transporter: nodemailer.Transporter;
+  private readonly resend: Resend;
 
   constructor(private readonly configService: ConfigService) {
-    this.transporter = nodemailer.createTransport({
-      host: 'smtp.gmail.com',
-      port: 465,
-      secure: true,
-      auth: {
-        user: this.configService.getOrThrow<string>('GMAIL_USER'),
-        pass: this.configService.getOrThrow<string>('GMAIL_APP_PASSWORD'),
-      },
-    });
-    console.log('Gmail user:', this.configService.get('GMAIL_USER'));
-console.log(
-  'App password loaded:',
-  !!this.configService.get('GMAIL_APP_PASSWORD'),
-);
-console.log(
-  'App password length:',
-  this.configService.get('GMAIL_APP_PASSWORD')?.length,
-);
+    this.resend = new Resend(
+      this.configService.getOrThrow<string>('RESEND_API_KEY'),
+    );
   }
 
   async sendVerificationOtp(
@@ -36,8 +21,8 @@ console.log(
     otp: string,
   ) {
     try {
-      const info = await this.transporter.sendMail({
-        from: `"VORVENA" <${this.configService.getOrThrow<string>('GMAIL_USER')}>`,
+      const { data, error } = await this.resend.emails.send({
+        from: this.configService.getOrThrow<string>('RESEND_FROM_EMAIL'),
         to: email,
         subject: 'Verify your VORVENA account',
         html: `
@@ -49,9 +34,20 @@ console.log(
         `,
       });
 
-      return info;
+      if (error) {
+        console.error('Resend delivery error:', error);
+        throw new InternalServerErrorException(
+          'Unable to send verification email.',
+        );
+      }
+
+      return data;
     } catch (error) {
       console.error('Email delivery failed:', error);
+
+      if (error instanceof InternalServerErrorException) {
+        throw error;
+      }
 
       throw new InternalServerErrorException(
         'Unable to send verification email.',
