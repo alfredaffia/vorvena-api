@@ -14,11 +14,13 @@ import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { VerifyPhoneDto } from './dto/verify-phone.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { JwtService } from '@nestjs/jwt';
 
 @Injectable()
 export class AuthService {
   constructor(private readonly prisma: PrismaService,
-    private readonly emailService: EmailService,) { }
+    private readonly emailService: EmailService,
+    private readonly jwtService: JwtService,) { }
 
   private generateOtp(): string {
     return randomInt(100000, 1000000).toString();
@@ -457,9 +459,19 @@ export class AuthService {
       );
     }
 
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    });
+
+
     // Return safe user information
     return {
       message: 'Login successful',
+      accessToken,
+      tokenType: 'Bearer',
+      expiresIn: '15m',
       user: {
         id: user.id,
         firstName: user.firstName,
@@ -470,5 +482,5 @@ export class AuthService {
         status: user.status,
       },
     };
-  }
+  };
 }
