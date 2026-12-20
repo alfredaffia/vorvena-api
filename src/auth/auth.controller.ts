@@ -7,6 +7,7 @@ import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { ApiBearerAuth } from '@nestjs/swagger';
+import { CurrentUser } from './decorators/current-user.decorator.js';
 
 @Controller('auth')
 export class AuthController {
@@ -36,14 +37,14 @@ export class AuthController {
     async login(@Body() loginDto: LoginDto) {
         return this.authService.login(loginDto);
     }
-
-    @Get('profile')
-    @UseGuards(JwtAuthGuard)
-    @ApiBearerAuth()
-    getProfile(@Req() req: any) {
-        return {
-            message: 'You are authenticated!',
-            user: req.user,
-        };
-    }
+    
+@Get('profile')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
+getProfile(@CurrentUser() user: any) {
+  return {
+    message: 'You are authenticated!',
+    user,
+  };
+}
 }
