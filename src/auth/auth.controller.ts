@@ -8,6 +8,8 @@ import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { CurrentUser } from './decorators/current-user.decorator.js';
+import { RolesGuard } from './guards/roles.guard.js';
+import { Roles } from './decorators/roles.decorator.js';
 
 @Controller('auth')
 export class AuthController {
@@ -37,14 +39,25 @@ export class AuthController {
     async login(@Body() loginDto: LoginDto) {
         return this.authService.login(loginDto);
     }
-    
-@Get('profile')
-@UseGuards(JwtAuthGuard)
-@ApiBearerAuth()
-getProfile(@CurrentUser() user: any) {
-  return {
-    message: 'You are authenticated!',
-    user,
-  };
-}
+
+    @Get('profile')
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    getProfile(@CurrentUser() user: any) {
+        return {
+            message: 'You are authenticated!',
+            user,
+        };
+    }
+
+    @Get('admin-test')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @Roles('ADMIN')
+    @ApiBearerAuth()
+    adminTest() {
+        return {
+            message: 'Welcome, Administrator!',
+            access: 'ADMIN',
+        };
+    }
 }

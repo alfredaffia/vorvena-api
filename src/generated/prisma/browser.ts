@@ -32,3 +32,8 @@ export type VerificationOtp = Prisma.VerificationOtpModel
  * 
  */
 export type OAuthAccount = Prisma.OAuthAccountModel
+/**
+ * Model RefreshToken
+ * 
+ */
+export type RefreshToken = Prisma.RefreshTokenModel
