@@ -581,4 +581,25 @@ export class AuthService {
       refreshExpiresIn: '7d',
     };
   }
+
+  async logout(dto: RefreshTokenDto) {
+  const tokenHash = this.hashRefreshToken(dto.refreshToken);
+
+  const storedToken = await this.prisma.refreshToken.findUnique({
+    where: { tokenHash },
+  });
+
+  if (!storedToken || storedToken.revokedAt) {
+    throw new UnauthorizedException('Invalid or revoked refresh token.');
+  }
+
+  await this.prisma.refreshToken.update({
+    where: { id: storedToken.id },
+    data: { revokedAt: new Date() },
+  });
+
+  return {
+    message: 'Logged out successfully.',
+  };
+}
 }
