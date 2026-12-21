@@ -8,13 +8,14 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import * as bcrypt from 'bcrypt';
-import { createHash, randomInt } from 'crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'crypto';
 import { EmailService } from '../email/email.service.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { VerifyPhoneDto } from './dto/verify-phone.dto.js';
 import { ResendOtpDto } from './dto/resend-otp.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtService } from '@nestjs/jwt';
+import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -29,7 +30,13 @@ export class AuthService {
   private hashOtp(otp: string): string {
     return createHash('sha256').update(otp).digest('hex');
   }
-  // Generate verification OTPs
+  private generateRefreshToken(): string {
+    return randomBytes(64).toString('hex');
+  }
+
+  private hashRefreshToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
 
 
   async register(registerDto: RegisterDto) {
@@ -465,13 +472,31 @@ export class AuthService {
       role: user.role,
     });
 
+    const refreshToken = this.generateRefreshToken();
+    const familyId = randomUUID();
+
+    const refreshExpiresAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+    );
+
+    await this.prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: this.hashRefreshToken(refreshToken),
+        familyId,
+        expiresAt: refreshExpiresAt,
+      },
+    });
+
 
     // Return safe user information
     return {
       message: 'Login successful',
       accessToken,
+      refreshToken,
       tokenType: 'Bearer',
       expiresIn: '15m',
+      refreshExpiresIn: '7d',
       user: {
         id: user.id,
         firstName: user.firstName,
@@ -483,4 +508,77 @@ export class AuthService {
       },
     };
   };
+
+  async refresh(dto: RefreshTokenDto) {
+    const tokenHash = this.hashRefreshToken(dto.refreshToken);
+
+    const storedToken = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!storedToken) {
+      throw new UnauthorizedException('Invalid refresh token.');
+    }
+
+   if (storedToken.revokedAt) {
+  await this.prisma.refreshToken.updateMany({
+    where: {
+      familyId: storedToken.familyId,
+      revokedAt: null,
+    },
+    data: {
+      revokedAt: new Date(),
+    },
+  });
+
+  throw new UnauthorizedException(
+    'Refresh token reuse detected. Please log in again.',
+  );
+}
+
+    if (storedToken.expiresAt <= new Date()) {
+      throw new UnauthorizedException('Refresh token has expired.');
+    }
+
+    if (storedToken.user.status !== 'ACTIVE') {
+      throw new ForbiddenException('Your account is not active.');
+    }
+    const newRefreshToken = this.generateRefreshToken();
+
+    const newAccessToken = await this.jwtService.signAsync({
+      sub: storedToken.user.id,
+      email: storedToken.user.email,
+      role: storedToken.user.role,
+    });
+
+    const newRefreshExpiresAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+    );
+
+    await this.prisma.$transaction([
+      this.prisma.refreshToken.update({
+        where: { id: storedToken.id },
+        data: { revokedAt: new Date() },
+      }),
+
+      this.prisma.refreshToken.create({
+        data: {
+          userId: storedToken.user.id,
+          tokenHash: this.hashRefreshToken(newRefreshToken),
+          familyId: storedToken.familyId,
+          expiresAt: newRefreshExpiresAt,
+        },
+      }),
+    ]);
+
+    return {
+      message: 'Token refreshed successfully',
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken,
+      tokenType: 'Bearer',
+      expiresIn: '15m',
+      refreshExpiresIn: '7d',
+    };
+  }
 }

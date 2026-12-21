@@ -10,6 +10,7 @@ import { ApiBearerAuth } from '@nestjs/swagger';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { Roles } from './decorators/roles.decorator.js';
+import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -59,5 +60,10 @@ export class AuthController {
             message: 'Welcome, Administrator!',
             access: 'ADMIN',
         };
+    }
+
+    @Post('refresh')
+    refreshToken(@Body() dto: RefreshTokenDto) {
+        return this.authService.refresh(dto);
     }
 }
